@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import gsap from 'gsap';
 import * as THREE from 'three';
 import { BOOST_CONFIG } from '../config/scale.js';
-import { DESTINATION_PLANETS } from '../config/worldLayout.js';
+import {
+  DESTINATION_PLANETS,
+  MARS_PROJECT_DIVE_POSES,
+} from '../config/worldLayout.js';
 import { EXPEDITION_PATH } from '../utils/flightCurve.js';
 
 export const JOURNEY_STATES = {
@@ -10,6 +14,9 @@ export const JOURNEY_STATES = {
   ARRIVED: 'ARRIVED',
   DISPLAYING_INFORMATION: 'DISPLAYING_INFORMATION',
   WAITING_FOR_USER: 'WAITING_FOR_USER',
+  DIVING_IN: 'DIVING_IN',
+  DIVE_VIEW: 'DIVE_VIEW',
+  DIVING_OUT: 'DIVING_OUT',
   NEXT_DESTINATION: 'NEXT_DESTINATION',
   MISSION_COMPLETE: 'MISSION_COMPLETE',
 };
@@ -246,10 +253,21 @@ export function useJourney({ reducedMotion = false, controlsRef } = {}) {
     state: JOURNEY_STATES.INTRO,
     activeIndex: 0,
     targetIndex: 0,
+    diveItemIndex: -1,
   });
 
   const journeyRef = useRef(journey);
   const timerRef = useRef(null);
+  const diveTweenRef = useRef(null);
+
+  const diveRef = useRef({
+    blend: 0,
+    shipVisibility: 1,
+    planetYawOffset: 0,
+    camOrbitYaw: 0,
+    camPitchDelta: 0,
+    fovDelta: 0,
+  });
 
   const shipStateRef = useRef({
     progress: 0,
@@ -271,6 +289,25 @@ export function useJourney({ reducedMotion = false, controlsRef } = {}) {
     curvature: new THREE.Vector3(),
   });
 
+  const killDiveTween = useCallback(() => {
+    if (diveTweenRef.current) {
+      diveTweenRef.current.kill();
+      diveTweenRef.current = null;
+    }
+    gsap.killTweensOf(diveRef.current);
+  }, []);
+
+  const cancelDiveImmediate = useCallback(() => {
+    killDiveTween();
+    const d = diveRef.current;
+    d.blend = 0;
+    d.shipVisibility = 1;
+    d.planetYawOffset = 0;
+    d.camOrbitYaw = 0;
+    d.camPitchDelta = 0;
+    d.fovDelta = 0;
+  }, [killDiveTween]);
+
   const clearTimers = useCallback(() => {
     if (timerRef.current) {
       clearTimeout(timerRef.current);
@@ -283,20 +320,28 @@ export function useJourney({ reducedMotion = false, controlsRef } = {}) {
     setJourney(next);
   }, []);
 
-  useEffect(() => clearTimers, [clearTimers]);
+  useEffect(() => {
+    return () => {
+      clearTimers();
+      killDiveTween();
+    };
+  }, [clearTimers, killDiveTween]);
 
   const start = useCallback(() => {
     clearTimers();
+    cancelDiveImmediate();
     shipStateRef.current.isFastJump = false;
     commitJourney({
       state: JOURNEY_STATES.TRAVELLING,
       activeIndex: 0,
       targetIndex: 0,
+      diveItemIndex: -1,
     });
-  }, [clearTimers, commitJourney]);
+  }, [clearTimers, cancelDiveImmediate, commitJourney]);
 
   const resetToIntro = useCallback(() => {
     clearTimers();
+    cancelDiveImmediate();
     const s = shipStateRef.current;
     s.progress = 0;
     s.speed = 0;
@@ -313,8 +358,9 @@ export function useJourney({ reducedMotion = false, controlsRef } = {}) {
       state: JOURNEY_STATES.INTRO,
       activeIndex: 0,
       targetIndex: 0,
+      diveItemIndex: -1,
     });
-  }, [clearTimers, commitJourney]);
+  }, [clearTimers, cancelDiveImmediate, commitJourney]);
 
   const notifyArrived = useCallback(() => {
     const curr = journeyRef.current;
@@ -326,6 +372,7 @@ export function useJourney({ reducedMotion = false, controlsRef } = {}) {
       state: JOURNEY_STATES.ARRIVED,
       activeIndex: arrivedIdx,
       targetIndex: arrivedIdx,
+      diveItemIndex: -1,
     });
 
     const infoDelay = reducedMotion ? 100 : 520;
@@ -336,6 +383,7 @@ export function useJourney({ reducedMotion = false, controlsRef } = {}) {
         state: JOURNEY_STATES.DISPLAYING_INFORMATION,
         activeIndex: arrivedIdx,
         targetIndex: arrivedIdx,
+        diveItemIndex: -1,
       });
 
       timerRef.current = setTimeout(() => {
@@ -343,6 +391,7 @@ export function useJourney({ reducedMotion = false, controlsRef } = {}) {
           state: JOURNEY_STATES.WAITING_FOR_USER,
           activeIndex: arrivedIdx,
           targetIndex: arrivedIdx,
+          diveItemIndex: -1,
         });
       }, waitDelay);
     }, infoDelay);
@@ -367,11 +416,13 @@ export function useJourney({ reducedMotion = false, controlsRef } = {}) {
     if (curr.state !== JOURNEY_STATES.WAITING_FOR_USER) return;
 
     clearTimers();
+    cancelDiveImmediate();
     if (curr.activeIndex >= DESTINATION_PLANETS.length - 1) {
       commitJourney({
         state: JOURNEY_STATES.MISSION_COMPLETE,
         activeIndex: curr.activeIndex,
         targetIndex: curr.activeIndex,
+        diveItemIndex: -1,
       });
       return;
     }
@@ -382,6 +433,7 @@ export function useJourney({ reducedMotion = false, controlsRef } = {}) {
       state: JOURNEY_STATES.NEXT_DESTINATION,
       activeIndex: nextIdx,
       targetIndex: nextIdx,
+      diveItemIndex: -1,
     });
 
     const launchDelay = reducedMotion ? 40 : 180;
@@ -390,9 +442,10 @@ export function useJourney({ reducedMotion = false, controlsRef } = {}) {
         state: JOURNEY_STATES.TRAVELLING,
         activeIndex: nextIdx,
         targetIndex: nextIdx,
+        diveItemIndex: -1,
       });
     }, launchDelay);
-  }, [clearTimers, commitJourney, reducedMotion]);
+  }, [clearTimers, cancelDiveImmediate, commitJourney, reducedMotion]);
 
   const jumpTo = useCallback(
     (index) => {
@@ -402,14 +455,16 @@ export function useJourney({ reducedMotion = false, controlsRef } = {}) {
         DESTINATION_PLANETS.length - 1
       );
       clearTimers();
+      cancelDiveImmediate();
       shipStateRef.current.isFastJump = true;
       commitJourney({
         state: JOURNEY_STATES.TRAVELLING,
         activeIndex: clampedIdx,
         targetIndex: clampedIdx,
+        diveItemIndex: -1,
       });
     },
-    [clearTimers, commitJourney]
+    [clearTimers, cancelDiveImmediate, commitJourney]
   );
 
   const previous = useCallback(() => {
@@ -418,10 +473,146 @@ export function useJourney({ reducedMotion = false, controlsRef } = {}) {
     jumpTo(prevIdx);
   }, [jumpTo]);
 
+  const startDive = useCallback(
+    (itemIndex = 0) => {
+      const curr = journeyRef.current;
+      const canDive =
+        curr.state === JOURNEY_STATES.DISPLAYING_INFORMATION ||
+        curr.state === JOURNEY_STATES.WAITING_FOR_USER ||
+        curr.state === JOURNEY_STATES.DIVING_IN ||
+        curr.state === JOURNEY_STATES.DIVE_VIEW ||
+        curr.state === JOURNEY_STATES.DIVING_OUT;
+      if (!canDive) return;
+
+      clearTimers();
+      killDiveTween();
+
+      const safeIdx = Math.max(
+        0,
+        Math.min(itemIndex, MARS_PROJECT_DIVE_POSES.length - 1)
+      );
+      const pose = MARS_PROJECT_DIVE_POSES[safeIdx] || MARS_PROJECT_DIVE_POSES[0];
+      const destIdx = curr.activeIndex;
+
+      commitJourney({
+        state: JOURNEY_STATES.DIVING_IN,
+        activeIndex: destIdx,
+        targetIndex: destIdx,
+        diveItemIndex: safeIdx,
+      });
+
+      diveTweenRef.current = gsap.to(diveRef.current, {
+        blend: 1,
+        shipVisibility: 0,
+        planetYawOffset: pose.planetYawOffset,
+        camOrbitYaw: pose.camOrbitYaw,
+        camPitchDelta: pose.camPitchDelta,
+        fovDelta: pose.fovDelta,
+        duration: reducedMotion ? 0.16 : 1.1,
+        ease: 'power2.inOut',
+        onComplete: () => {
+          diveTweenRef.current = null;
+          if (journeyRef.current.state === JOURNEY_STATES.DIVING_IN) {
+            commitJourney({
+              state: JOURNEY_STATES.DIVE_VIEW,
+              activeIndex: destIdx,
+              targetIndex: destIdx,
+              diveItemIndex: safeIdx,
+            });
+          }
+        },
+      });
+    },
+    [clearTimers, killDiveTween, commitJourney, reducedMotion]
+  );
+
+  const setDiveItem = useCallback(
+    (itemIndex) => {
+      const curr = journeyRef.current;
+      if (
+        curr.state !== JOURNEY_STATES.DIVE_VIEW &&
+        curr.state !== JOURNEY_STATES.DIVING_IN
+      ) {
+        return;
+      }
+
+      killDiveTween();
+      const total = MARS_PROJECT_DIVE_POSES.length;
+      const safeIdx = ((itemIndex % total) + total) % total;
+      const pose = MARS_PROJECT_DIVE_POSES[safeIdx] || MARS_PROJECT_DIVE_POSES[0];
+
+      commitJourney({
+        state: JOURNEY_STATES.DIVE_VIEW,
+        activeIndex: curr.activeIndex,
+        targetIndex: curr.activeIndex,
+        diveItemIndex: safeIdx,
+      });
+
+      diveTweenRef.current = gsap.to(diveRef.current, {
+        blend: 1,
+        shipVisibility: 0,
+        planetYawOffset: pose.planetYawOffset,
+        camOrbitYaw: pose.camOrbitYaw,
+        camPitchDelta: pose.camPitchDelta,
+        fovDelta: pose.fovDelta,
+        duration: reducedMotion ? 0.12 : 0.72,
+        ease: 'power2.inOut',
+        onComplete: () => {
+          diveTweenRef.current = null;
+        },
+      });
+    },
+    [killDiveTween, commitJourney, reducedMotion]
+  );
+
+  const exitDive = useCallback(() => {
+    const curr = journeyRef.current;
+    if (
+      curr.state !== JOURNEY_STATES.DIVING_IN &&
+      curr.state !== JOURNEY_STATES.DIVE_VIEW
+    ) {
+      return;
+    }
+
+    clearTimers();
+    killDiveTween();
+
+    const destIdx = curr.activeIndex;
+    commitJourney({
+      state: JOURNEY_STATES.DIVING_OUT,
+      activeIndex: destIdx,
+      targetIndex: destIdx,
+      diveItemIndex: curr.diveItemIndex,
+    });
+
+    diveTweenRef.current = gsap.to(diveRef.current, {
+      blend: 0,
+      shipVisibility: 1,
+      planetYawOffset: 0,
+      camOrbitYaw: 0,
+      camPitchDelta: 0,
+      fovDelta: 0,
+      duration: reducedMotion ? 0.14 : 0.85,
+      ease: 'power2.inOut',
+      onComplete: () => {
+        diveTweenRef.current = null;
+        if (journeyRef.current.state === JOURNEY_STATES.DIVING_OUT) {
+          commitJourney({
+            state: JOURNEY_STATES.WAITING_FOR_USER,
+            activeIndex: destIdx,
+            targetIndex: destIdx,
+            diveItemIndex: -1,
+          });
+        }
+      },
+    });
+  }, [clearTimers, killDiveTween, commitJourney, reducedMotion]);
+
   return {
     journey,
     journeyRef,
     shipStateRef,
+    diveRef,
     actions: {
       start,
       resetToIntro,
@@ -429,6 +620,9 @@ export function useJourney({ reducedMotion = false, controlsRef } = {}) {
       previous,
       jumpTo,
       stepShip,
+      startDive,
+      setDiveItem,
+      exitDive,
     },
   };
 }

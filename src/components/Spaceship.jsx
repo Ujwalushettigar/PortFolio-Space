@@ -20,6 +20,7 @@ const SPACESHIP_MODEL_PATH = '/models/spaceship.glb';
 export default function Spaceship({
   journeyRef,
   shipStateRef,
+  diveRef = null,
   stepShip,
   leftAnchorRef,
   rightAnchorRef,
@@ -117,14 +118,18 @@ export default function Spaceship({
       root.quaternion.slerp(m.targetQuat, 1 - Math.exp(-8 * dt));
     }
 
+    const vis = diveRef?.current?.shipVisibility ?? 1;
+    root.visible = vis > 0.03;
+    root.scale.setScalar(THREE.MathUtils.clamp(vis, 0.001, 1));
+
     const isHolding = j.state !== JOURNEY_STATES.TRAVELLING;
     if (reducedMotion || !isHolding) {
-      bankGroup.position.y = THREE.MathUtils.damp(bankGroup.position.y, 0, 6, dt);
+      bankGroup.position.set(0, THREE.MathUtils.damp(bankGroup.position.y, 0, 6, dt), 0);
       bankGroup.rotation.set(0, 0, s.bankAngle);
     } else {
       hoverTimeRef.current += dt;
       const t = hoverTimeRef.current;
-      bankGroup.position.y = Math.sin(t * 0.9) * 0.06;
+      bankGroup.position.set(0, Math.sin(t * 0.9) * 0.06, -(1 - vis) * 4.5);
       bankGroup.rotation.set(
         Math.cos(t * 0.5) * 0.016,
         0,

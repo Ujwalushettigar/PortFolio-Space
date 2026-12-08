@@ -29,6 +29,13 @@ export const DESTINATION_PLANETS = [
     // Framing pose: planet on screen-left, ship foreground-center-left, right side open for panel
     cameraOffset: [34.99, 1.35, -33.25],
     lookAtOffset: [-10.06, -1, -8.24],
+    divePose: {
+      cameraOffset: [4.2, 11.3, -8.9],
+      lookAtOffset: [-0.8, 7.2, 1.5],
+      fov: 48,
+      keyLightOffset: [95, 35, 10],
+      rimLightOffset: [-85, 45, 55],
+    },
   },
   {
     id: 'mercury',
@@ -48,6 +55,13 @@ export const DESTINATION_PLANETS = [
     accentColor: '#f59e0b',
     cameraOffset: [38.48, 3.14, -27.61],
     lookAtOffset: [-8.86, -1, -9.52],
+    divePose: {
+      cameraOffset: [5.1, 11.0, -8.8],
+      lookAtOffset: [-0.9, 6.9, 1.7],
+      fov: 48,
+      keyLightOffset: [95, 35, 10],
+      rimLightOffset: [-85, 45, 55],
+    },
   },
   {
     id: 'mars',
@@ -69,6 +83,14 @@ export const DESTINATION_PLANETS = [
     accentColor: '#fb7185',
     cameraOffset: [11.63, 9.44, -47.72],
     lookAtOffset: [-12.91, -1, -1.51],
+    // Orbital close-up (~5 units above R=10 surface): horizon limb arcs across upper frame
+    divePose: {
+      cameraOffset: [3.6, 11.68, -8.69],
+      lookAtOffset: [-0.68, 7.34, 1.65],
+      fov: 48,
+      keyLightOffset: [95, -28, -55],
+      rimLightOffset: [-85, 30, 45],
+    },
   },
   {
     id: 'jupiter',
@@ -91,6 +113,13 @@ export const DESTINATION_PLANETS = [
     localLightIntensity: 18,
     cameraOffset: [34.73, -1.42, -34.58],
     lookAtOffset: [-10.23, -1, -8.02],
+    divePose: {
+      cameraOffset: [4.8, 10.6, -9.4],
+      lookAtOffset: [-0.9, 6.7, 1.4],
+      fov: 48,
+      keyLightOffset: [95, 35, 10],
+      rimLightOffset: [-85, 45, 55],
+    },
   },
   {
     id: 'saturn',
@@ -115,6 +144,13 @@ export const DESTINATION_PLANETS = [
     accentColor: '#eab308',
     cameraOffset: [33.98, 12.48, -49.78],
     lookAtOffset: [-14.17, -2.5, -7.43],
+    divePose: {
+      cameraOffset: [5.2, 12.4, -7.8],
+      lookAtOffset: [-1.2, 7.8, 1.8],
+      fov: 48,
+      keyLightOffset: [95, 35, 10],
+      rimLightOffset: [-85, 45, 55],
+    },
   },
   {
     id: 'neptune',
@@ -136,7 +172,24 @@ export const DESTINATION_PLANETS = [
     localLightIntensity: 14,
     cameraOffset: [45.05, 4.36, -20.19],
     lookAtOffset: [-6.72, -1, -11.13],
+    divePose: {
+      cameraOffset: [6.4, 10.8, -8.2],
+      lookAtOffset: [-1.1, 6.8, 1.8],
+      fov: 48,
+      keyLightOffset: [95, 35, 10],
+      rimLightOffset: [-85, 45, 55],
+    },
   },
+];
+
+// Per-project regional offsets for Mars orbital dive views (01..06)
+export const MARS_PROJECT_DIVE_POSES = [
+  { planetYawOffset: 0.0, camOrbitYaw: 0.0, camPitchDelta: 0.0, fovDelta: 0.0 },
+  { planetYawOffset: 1.05, camOrbitYaw: 0.14, camPitchDelta: -0.35, fovDelta: -1.5 },
+  { planetYawOffset: 2.15, camOrbitYaw: -0.16, camPitchDelta: 0.25, fovDelta: 1.0 },
+  { planetYawOffset: 3.25, camOrbitYaw: 0.18, camPitchDelta: -0.2, fovDelta: -0.5 },
+  { planetYawOffset: 4.35, camOrbitYaw: -0.12, camPitchDelta: 0.3, fovDelta: 1.5 },
+  { planetYawOffset: 5.35, camOrbitYaw: 0.08, camPitchDelta: -0.25, fovDelta: -1.0 },
 ];
 
 // Positioned halfway between Mars [65, -14, 495] and Jupiter [-40, 26, 705]

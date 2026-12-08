@@ -11,16 +11,18 @@ const INTRO_CAM_POS = new THREE.Vector3(9.5, 4.8, -13.5);
 const INTRO_LOOK_AT = new THREE.Vector3(4.0, 1.5, 22.0);
 
 /**
- * Coordinates the active camera with the journey state machine:
+ * Coordinates the active camera with the journey state machine (ONE writer):
  * - INTRO: wide establishing shot of the ship and route ahead
  * - TRAVELLING / NEXT_DESTINATION: smooth trailing chase + boost FOV/distance/shake
  * - ARRIVED / DISPLAYING_INFORMATION / WAITING_FOR_USER / MISSION_COMPLETE:
- *   eases into each destination's framing pose (planet + ship left, panel space right)
+ *   eases into each destination's framing pose
+ * - DIVING_IN / DIVE_VIEW / DIVING_OUT: blends smoothly into close-up orbital dive poses
  * - DEV Orbit toggle (key O): cleanly hands control to OrbitControls and back
  */
 export default function CameraRig({
   journeyRef,
   shipStateRef,
+  diveRef = null,
   reducedMotion = false,
   enableBoostFx = true,
   devOrbitEnabled = false,
@@ -29,7 +31,6 @@ export default function CameraRig({
   const initializedRef = useRef(false);
   const camStateRef = useRef(null);
 
-  // Sync OrbitControls target when toggled on in DEV
   useEffect(() => {
     if (devOrbitEnabled && orbitRef.current && camStateRef.current) {
       orbitRef.current.target.copy(camStateRef.current.currentLook);
@@ -49,6 +50,10 @@ export default function CameraRig({
         currentLook: new THREE.Vector3().copy(INTRO_LOOK_AT),
         desiredPos: new THREE.Vector3(),
         desiredLook: new THREE.Vector3(),
+        normalPos: new THREE.Vector3(),
+        normalLook: new THREE.Vector3(),
+        divePos: new THREE.Vector3(),
+        diveLook: new THREE.Vector3(),
         right: new THREE.Vector3(),
         shakeOffset: new THREE.Vector3(),
         boostSmooth: 0,
@@ -65,7 +70,6 @@ export default function CameraRig({
       c.currentLook.copy(INTRO_LOOK_AT);
     }
 
-    // While DEV OrbitControls is active, keep currentPos synced for seamless handback
     if (devOrbitEnabled) {
       c.currentPos.copy(cam.position);
       if (orbitRef.current) {
@@ -84,6 +88,10 @@ export default function CameraRig({
 
     let posLambda = reducedMotion ? 12 : 3.2;
     let lookLambda = reducedMotion ? 12 : 4.5;
+    let targetFov =
+      reducedMotion || !enableBoostFx
+        ? CAMERA_FOV
+        : CAMERA_FOV + c.boostSmooth * 7.5;
 
     if (j.state === JOURNEY_STATES.INTRO) {
       c.desiredPos.copy(INTRO_CAM_POS);
@@ -114,17 +122,48 @@ export default function CameraRig({
       posLambda = reducedMotion ? 14 : s.isFastJump ? 6.2 : 3.8;
       lookLambda = reducedMotion ? 14 : s.isFastJump ? 7.5 : 5.5;
     } else {
-      const dest =
-        DESTINATION_PLANETS[j.activeIndex] || DESTINATION_PLANETS[0];
+      const dest = DESTINATION_PLANETS[j.activeIndex] || DESTINATION_PLANETS[0];
       const [px, py, pz] = dest.position;
       const [cx, cy, cz] = dest.cameraOffset;
       const [lx, ly, lz] = dest.lookAtOffset;
 
-      c.desiredPos.set(px + cx, py + cy, pz + cz);
-      c.desiredLook.set(px + lx, py + ly, pz + lz);
+      c.normalPos.set(px + cx, py + cy, pz + cz);
+      c.normalLook.set(px + lx, py + ly, pz + lz);
 
-      posLambda = reducedMotion ? 12 : 2.6;
-      lookLambda = reducedMotion ? 12 : 3.2;
+      const d = diveRef?.current;
+      const diveBlend = d ? d.blend : 0;
+
+      if (diveBlend > 0.0005 && dest.divePose) {
+        const [dcx, dcy, dcz] = dest.divePose.cameraOffset;
+        const [dlx, dly, dlz] = dest.divePose.lookAtOffset;
+
+        c.divePos.set(dcx, dcy, dcz).applyAxisAngle(WORLD_UP, d.camOrbitYaw || 0);
+        c.divePos.x += px;
+        c.divePos.y += py;
+        c.divePos.z += pz;
+
+        c.diveLook.set(dlx, dly, dlz).applyAxisAngle(WORLD_UP, d.camOrbitYaw || 0);
+        c.diveLook.x += px;
+        c.diveLook.y += py + (d.camPitchDelta || 0);
+        c.diveLook.z += pz;
+
+        c.desiredPos.lerpVectors(c.normalPos, c.divePos, diveBlend);
+        c.desiredLook.lerpVectors(c.normalLook, c.diveLook, diveBlend);
+
+        const baseDiveFov = dest.divePose.fov ?? CAMERA_FOV;
+        targetFov = THREE.MathUtils.lerp(
+          CAMERA_FOV,
+          baseDiveFov + (d.fovDelta || 0),
+          diveBlend
+        );
+        posLambda = reducedMotion ? 14 : 4.2;
+        lookLambda = reducedMotion ? 14 : 4.8;
+      } else {
+        c.desiredPos.copy(c.normalPos);
+        c.desiredLook.copy(c.normalLook);
+        posLambda = reducedMotion ? 12 : 2.6;
+        lookLambda = reducedMotion ? 12 : 3.2;
+      }
     }
 
     c.currentPos.x = THREE.MathUtils.damp(c.currentPos.x, c.desiredPos.x, posLambda, dt);
@@ -135,12 +174,7 @@ export default function CameraRig({
     c.currentLook.y = THREE.MathUtils.damp(c.currentLook.y, c.desiredLook.y, lookLambda, dt);
     c.currentLook.z = THREE.MathUtils.damp(c.currentLook.z, c.desiredLook.z, lookLambda, dt);
 
-    // Subtle additive FOV punch & Space-level camera shake (disabled under reducedMotion)
-    const targetFov =
-      reducedMotion || !enableBoostFx
-        ? CAMERA_FOV
-        : CAMERA_FOV + c.boostSmooth * 7.5;
-    const nextFov = THREE.MathUtils.damp(cam.fov, targetFov, 4.5, dt);
+    const nextFov = THREE.MathUtils.damp(cam.fov, targetFov, reducedMotion ? 14 : 4.5, dt);
     if (Math.abs(cam.fov - nextFov) > 0.03) {
       cam.fov = nextFov;
       cam.updateProjectionMatrix();

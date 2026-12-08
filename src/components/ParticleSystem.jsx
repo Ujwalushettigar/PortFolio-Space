@@ -40,6 +40,7 @@ export default function ParticleSystem({
   capacity = 700,
   journeyRef,
   shipStateRef,
+  diveRef = null,
   leftAnchorRef,
   rightAnchorRef,
   reducedMotion = false,
@@ -107,6 +108,9 @@ export default function ParticleSystem({
 
     const sim = simRef.current;
     const dt = Math.min(rawDelta, 0.05);
+    const shipVis = diveRef?.current?.shipVisibility ?? 1;
+    pts.visible = shipVis > 0.08;
+    if (!pts.visible) return;
 
     const posAttr = pts.geometry.attributes.position;
     const colAttr = pts.geometry.attributes.color;

@@ -49,6 +49,8 @@ export function useShipControls() {
     maxBoost: false,
   });
 
+  const controlsEnabledRef = useRef(false);
+
   const debugInputRef = useRef({
     keydownCount: 0,
     lastCode: 'none',
@@ -75,6 +77,17 @@ export function useShipControls() {
     syncMerged();
   }, [syncMerged]);
 
+  const setControlsEnabled = useCallback(
+    (enabled) => {
+      const next = Boolean(enabled);
+      controlsEnabledRef.current = next;
+      if (!next) {
+        resetAllControls();
+      }
+    },
+    [resetAllControls]
+  );
+
   const setTouchControl = useCallback(
     (name, active) => {
       if (!(name in touchStateRef.current)) return;
@@ -96,6 +109,16 @@ export function useShipControls() {
         return;
       }
 
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        d.ignoredReason = 'modifier';
+        return;
+      }
+
+      if (!controlsEnabledRef.current) {
+        d.ignoredReason = 'not-travelling';
+        return;
+      }
+
       const controlKey = CODE_TO_CONTROL[event.code];
       if (!controlKey) {
         d.ignoredReason = `unmapped:${event.code}`;
@@ -112,6 +135,7 @@ export function useShipControls() {
 
     const handleKeyUp = (event) => {
       if (isEditableTarget(event.target)) return;
+      if (!controlsEnabledRef.current) return;
       const controlKey = CODE_TO_CONTROL[event.code];
       if (!controlKey) return;
 
@@ -146,5 +170,6 @@ export function useShipControls() {
     debugInputRef,
     setTouchControl,
     resetAllControls,
+    setControlsEnabled,
   };
 }
